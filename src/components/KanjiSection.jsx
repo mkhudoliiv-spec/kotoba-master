@@ -57,10 +57,11 @@ function StatusChips({ value, onChange, items }) {
 
 /* ── Tab: kanji grid ── */
 
-function KanjiTab({ kanji, onToggleMastered, onToggleStar }) {
+function KanjiTab({ kanji, onToggleMastered, onToggleStar, openChar }) {
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState('all');
-  const [openId, setOpenId] = useState(null);
+  // openChar (from #/kanji/<char>, e.g. a lesson's kanji) opens that card right away
+  const [openId, setOpenId] = useState(() => (openChar && kanji.find(k => k.kanji === openChar)?.id) || null);
   const [printIds, setPrintIds] = useState(null);
 
   const visible = useMemo(() => {
@@ -231,9 +232,9 @@ function TrainView({ training, pools, isKanjiMode, onReview, onToggleStar, showT
 
 /* ── Main ── */
 
-export default function KanjiSection({ isKanjiMode, showToast }) {
+export default function KanjiSection({ isKanjiMode, showToast, openChar }) {
   const { kanji, rules, loading, error, toggleStar, toggleMastered, reviewItem } = useKanji();
-  const [tab, setTab] = useState(() => readStored(TAB_KEY, TABS.map(t => t.id), 'kanji'));
+  const [tab, setTab] = useState(() => openChar ? 'kanji' : readStored(TAB_KEY, TABS.map(t => t.id), 'kanji'));
   const [pickerOpen, setPickerOpen] = useState(false);
   const [training, setTraining] = useState(null);
 
@@ -313,7 +314,7 @@ export default function KanjiSection({ isKanjiMode, showToast }) {
           </nav>
 
           <div className="jlpt-panel" key={tab}>
-            {tab === 'kanji' && <KanjiTab kanji={kanji} onToggleMastered={handleToggleMastered} onToggleStar={toggleStar} />}
+            {tab === 'kanji' && <KanjiTab kanji={kanji} onToggleMastered={handleToggleMastered} onToggleStar={toggleStar} openChar={openChar} />}
             {tab === 'rules' && <RulesTab rules={rules} />}
           </div>
         </>

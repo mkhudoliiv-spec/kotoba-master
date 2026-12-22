@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { speakJapanese } from '../utils/helpers';
 import WritingPad from './WritingPad';
 import GlyphCompare from './GlyphCompare';
@@ -10,6 +10,12 @@ export default function KanaPractice({ items, startIndex = 0, title, onBack }) {
   const [index, setIndex] = useState(startIndex);
   const item = items[index];
   const go = (delta) => setIndex(i => Math.min(items.length - 1, Math.max(0, i + delta)));
+  const rootRef = useRef(null);
+
+  // Opened below the big header: bring the pad into view (on phones it starts off-screen)
+  useEffect(() => {
+    rootRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  }, []);
 
   useEffect(() => {
     const onKey = (e) => {
@@ -23,7 +29,7 @@ export default function KanaPractice({ items, startIndex = 0, title, onBack }) {
   }, [items.length, onBack]);
 
   return (
-    <section className="kana-practice">
+    <section className="kana-practice" ref={rootRef}>
       <header className="kana-practice__head">
         <button className="btn btn--ghost btn--sm" onClick={onBack}>← До таблиці</button>
         <h3 className="kana-practice__title">✍ Пропис: <span className="font-jp" lang="ja">{title}</span></h3>

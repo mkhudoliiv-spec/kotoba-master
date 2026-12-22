@@ -1,69 +1,47 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
-import { useTranslation, setLanguage } from './utils/i18n';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useVocabulary } from './hooks/useVocabulary';
-import { getLessonLabel, isJlptLesson } from './utils/helpers';
-import Flashcards from './components/Flashcards';
-import Practice from './components/Practice';
+import { useGrammar } from './hooks/useGrammar';
+import { usePersistentState } from './hooks/useAppHooks';
+import { useRoute, navigate } from './lib/route';
+import { buildSets } from './lib/lessons';
+import { useTranslation } from './utils/i18n';
+import Nav from './components/shell/Nav';
+import LessonsScreen from './screens/LessonsScreen';
+import PracticeScreen from './screens/PracticeScreen';
+import StudyScreen from './screens/StudyScreen';
+import SettingsScreen from './screens/SettingsScreen';
+import GrammarScreen from './screens/GrammarScreen';
 import Dictionary from './components/Dictionary';
-import Grammar from './components/Grammar';
-import KanjiSection from './components/KanjiSection';
 import KanaSection from './components/KanaSection';
+import KanjiSection from './components/KanjiSection';
 import AddWordModal from './components/AddWordModal';
 import Toast from './components/Toast';
 
-const MODES = [
-  { id: 'cards', label: { uk: 'Картки', en: 'Cards' }, icon: '📇' },
-  // Тест / Письмо / Пари live inside "Вправи" (Practice.jsx)
-  { id: 'practice', label: { uk: 'Вправи', en: 'Practice' }, icon: '🎯' },
-  { id: 'list', label: { uk: 'Словник', en: 'Dictionary' }, icon: '📖' },
-  { id: 'grammar', label: { uk: 'Граматика', en: 'Grammar' }, icon: '📚' },
-  { id: 'kana', label: { uk: 'Абетки', en: 'Kana' }, icon: 'あ' },
-  { id: 'kanji', label: { uk: 'Канджі', en: 'Kanji' }, icon: '漢' },
-];
+// Shell: routes (#/…), navigation and shared data. Screens get everything via props.
 
-// Sections with their own navigation: the lesson filter bar is hidden there
-const STANDALONE_MODES = ['grammar', 'kana', 'kanji'];
+const KANJI_MODE_KEY = 'kotoba_kanji_mode';
+
+function sectionOf(parts) {
+  const head = parts[0] || 'lessons';
+  if (head === 'lesson') return 'lessons';
+  return head;
+}
 
 export default function App() {
   const { words, loading, addWord, deleteWord, toggleStar, reviewWord, importWords } = useVocabulary();
-  const [mode, setMode] = useState('cards');
-  const [grammarKey, setGrammarKey] = useState(0);
-  // Array of selected lesson keys; empty array = all lessons
-  const [selectedLessons, setSelectedLessons] = useState(() => {
-    try {
-      const saved = JSON.parse(localStorage.getItem('kotoba_selected_lessons'));
-      return Array.isArray(saved) ? saved.map(String) : [];
-    } catch {
-      return [];
-    }
-  });
-  const [quickOpen, setQuickOpen] = useState(false);
-  const [rangeFrom, setRangeFrom] = useState('');
-  const [rangeTo, setRangeTo] = useState('');
-  const [starFilter, setStarFilter] = useState(false);
-  const [isKanjiMode, setIsKanjiMode] = useState(true);
+  const grammar = useGrammar();
+  const route = useRoute();
+  const t = useTranslation();
+  const [isKanjiMode, setIsKanjiMode] = usePersistentState(KANJI_MODE_KEY, true);
   const [modalOpen, setModalOpen] = useState(false);
   const [toast, setToast] = useState({ visible: false, message: '' });
-  const t = useTranslation();
-
-  const scrollRef = useRef(null);
+  // Dictionary filter: '' = all words, a set key (lesson, JLPT list, custom, starred)
+  const [dictFilter, setDictFilter] = usePersistentState('kotoba_dict_filter', '');
 
   const showToast = useCallback((msg) => setToast({ visible: true, message: msg }), []);
-  const hideToast = useCallback(() => setToast(t => ({ ...t, visible: false })), []);
+  const hideToast = useCallback(() => setToast(s => ({ ...s, visible: false })), []);
 
-  useEffect(() => {
-    if (loading) return;
-    const el = scrollRef.current;
-    if (!el) return;
-    const onWheel = (e) => {
-      if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
-        e.preventDefault();
-        el.scrollLeft += e.deltaY;
-      }
-    };
-    el.addEventListener('wheel', onWheel, { passive: false });
-    return () => el.removeEventListener('wheel', onWheel);
-  }, [loading, mode]);
+  const sets = useMemo(() => buildSets(words, grammar.data), [words, grammar.data]);
 
   useEffect(() => {
     const handler = (e) => importWords(e.detail);
@@ -71,194 +49,117 @@ export default function App() {
     return () => window.removeEventListener('kotoba-import', handler);
   }, [importWords]);
 
+  // Unknown routes → lessons
+  const section = sectionOf(route.parts);
+  const known = ['lessons', 'practice', 'grammar', 'study', 'dictionary', 'kana', 'kanji', 'settings'];
   useEffect(() => {
-    localStorage.setItem('kotoba_selected_lessons', JSON.stringify(selectedLessons));
-  }, [selectedLessons]);
+    if (!known.includes(section)) navigate('/lessons', { replace: true });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [section]);
 
-  const toggleLesson = (key) => {
-    setSelectedLessons(prev => prev.includes(key) ? prev.filter(k => k !== key) : [...prev, key]);
+  // New screen → start at the top (not for tab switches inside one lesson)
+  const screenKey = route.parts.slice(0, 2).join('/');
+  useEffect(() => { window.scrollTo(0, 0); }, [screenKey]);
+
+  const dictWords = useMemo(() => (dictFilter && sets.byKey.has(dictFilter) ? sets.byKey.get(dictFilter).words : words), [dictFilter, sets, words]);
+
+  const lessonKeys = useMemo(() => [...new Set(words.map(w => String(w.lesson)))], [words]);
+
+  const handleAddWord = (w) => {
+    addWord(w);
+    showToast(t('wordAddedToast', w.kana));
   };
-
-  // Drop saved lessons that no longer exist in the vocabulary
-  useEffect(() => {
-    if (loading || words.length === 0) return;
-    const existing = new Set(words.map(w => String(w.lesson)));
-    setSelectedLessons(prev => {
-      const next = prev.filter(k => existing.has(k));
-      return next.length === prev.length ? prev : next;
-    });
-  }, [loading, words]);
-
-  const filtered = words.filter(w => {
-    const matchLesson = selectedLessons.length === 0
-      ? true
-      : selectedLessons.includes(String(w.lesson));
-    const matchStar = starFilter ? w.starred : true;
-    return matchLesson && matchStar;
-  });
-
-  const masteredCount = filtered.filter(w => w.mastered).length;
-  const starredCount = words.filter(w => w.starred).length;
-
-  const lessonKeys = [...new Set(words.map(w => String(w.lesson)))].sort((a, b) => {
-    if (a === 'custom') return 1;
-    if (b === 'custom') return -1;
-    const numA = Number(a);
-    const numB = Number(b);
-    if (!isNaN(numA) && !isNaN(numB)) return numA - numB;
-    if (isNaN(numA) && !isNaN(numB)) return 1;
-    if (!isNaN(numA) && isNaN(numB)) return -1;
-    // JLPT word lists: easiest level first (N5, N4, N3)
-    if (isJlptLesson(a) && isJlptLesson(b)) return b.localeCompare(a);
-    return a.localeCompare(b);
-  });
-
-  const numericKeys = lessonKeys.filter(k => !isNaN(Number(k)));
-
-  const applyRange = () => {
-    if (rangeFrom === '' || rangeTo === '') return;
-    const lo = Math.min(Number(rangeFrom), Number(rangeTo));
-    const hi = Math.max(Number(rangeFrom), Number(rangeTo));
-    setSelectedLessons(numericKeys.filter(k => Number(k) >= lo && Number(k) <= hi));
-  };
-
-  const invertSelection = () => {
-    setSelectedLessons(lessonKeys.filter(k => !selectedLessons.includes(k)));
-  };
-
-  const handleAddWord = (newWord) => {
-    addWord(newWord);
-    showToast(t('wordAddedToast', newWord.kana));
-  };
-
   const handleDelete = (id) => {
     deleteWord(id);
     showToast(t('wordDeletedToast'));
   };
 
-  const selectMode = (id) => {
-    // Re-clicking "Граматика" returns to the topic list
-    if (id === 'grammar') setGrammarKey(k => k + 1);
-    setMode(id);
-  };
-
-  if (loading) {
+  if (loading || grammar.loading) {
     return (
-      <div className="loading-screen">
-        <div className="loading-screen__logo font-jp">語</div>
-        <p>{t('loading')}</p>
+      <div className="km-loading">
+        <span className="km-logo km-logo--lg font-jp" aria-hidden="true">言</span>
+        <p>Завантаження…</p>
       </div>
     );
   }
 
-  return (
-    <div className="app">
-      <header className="header">
-        <div className="header__inner">
-          <div className="header__logo" onClick={() => setMode('cards')}>
-            <div className="header__logo-icon font-jp">語</div>
-            <h1 className="header__title">Kotoba Master</h1>
-          </div>
+  const common = { sets, words, isKanjiMode, onToggleStar: toggleStar };
 
-          <nav className="header__nav">
-            {MODES.map(m => (
-              <button key={m.id}
-                className={`header__nav-btn ${mode === m.id ? 'header__nav-btn--active' : ''}`}
-                onClick={() => selectMode(m.id)} title={m.label.uk}>
-                <span className="header__nav-icon">{m.icon}</span>
-                <span className="header__nav-label">{m.label[localStorage.getItem('kotoba_lang') || 'uk'] || m.label['uk']}</span>
-                {m.id === 'list' && <span className="header__nav-badge">({words.length})</span>}
-              </button>
-            ))}
-          </nav>
-
-          <div className="header__actions">
-            <button onClick={() => setIsKanjiMode(k => !k)} className="header__toggle-btn">
-              <span className="font-jp" style={{ color: 'var(--color-accent)' }}>漢</span>
-              <span className="show-desktop">{t('kanjiMode', isKanjiMode)}</span>
-            </button>
-            <button onClick={() => setModalOpen(true)} className="btn btn--primary btn--sm">
-              + <span className="show-desktop">{t('addWordHead')}</span>
-            </button>
-          </div>
-        </div>
-      </header>
-
-      <div className="mobile-nav">
-        {MODES.map(m => (
-          <button key={m.id}
-            className={`mobile-nav__btn ${mode === m.id ? 'mobile-nav__btn--active' : ''}`}
-            onClick={() => selectMode(m.id)}>
-            <span className="mobile-nav__icon">{m.icon}</span>
-            <span className="mobile-nav__label">{m.label[localStorage.getItem('kotoba_lang') || 'uk'] || m.label['uk']}</span>
-          </button>
-        ))}
+  // Study screens are a focus mode: no navigation around them
+  if (section === 'study') {
+    return (
+      <div className="km-app km-app--focus">
+        <StudyScreen {...common} route={route} onReview={reviewWord} allWords={words} />
+        <Toast message={toast.message} visible={toast.visible} onHide={hideToast} />
       </div>
+    );
+  }
 
-      <main className="main">
-        {!STANDALONE_MODES.includes(mode) && (
-        <div className="filter-wrap">
-        <div className="filter-bar">
-          <div className="filter-bar__lessons" ref={scrollRef}>
-            <span className="filter-bar__label">{t('dictThLesson')}:</span>
-            <button className={`lesson-chip ${selectedLessons.length === 0 ? 'lesson-chip--active' : ''}`}
-              onClick={() => setSelectedLessons([])}>{t('allLessons', words.length)}</button>
-            {lessonKeys.map(key => (
-              <button key={key}
-                className={`lesson-chip ${selectedLessons.includes(key) ? 'lesson-chip--active' : ''}`}
-                onClick={() => toggleLesson(key)}>{getLessonLabel(key)}</button>
-            ))}
-          </div>
-          <div className="filter-bar__right">
-            <div className="filter-bar__stats">
-              <span className="filter-bar__dot" />
-              {t('learned')} <strong>{masteredCount}</strong>
-              <span className="filter-bar__sep">/</span>
-              <strong>{filtered.length}</strong>
-            </div>
-            <button className={`filter-bar__tool-btn ${quickOpen ? 'filter-bar__tool-btn--active' : ''}`}
-              onClick={() => setQuickOpen(o => !o)}>{t('quickSelect')}</button>
-            <button className={`filter-bar__star-btn ${starFilter ? 'filter-bar__star-btn--active' : ''}`}
-              onClick={() => setStarFilter(s => !s)}>{t('starsCount', starredCount)}</button>
-          </div>
-        </div>
-        {quickOpen && (
-          <div className="quick-select">
-            <div className="quick-select__range">
-              <span>{t('rangeFrom')}</span>
-              <select value={rangeFrom} onChange={e => setRangeFrom(e.target.value)}>
-                <option value="">–</option>
-                {numericKeys.map(k => <option key={k} value={k}>{k}</option>)}
-              </select>
-              <span>{t('rangeTo')}</span>
-              <select value={rangeTo} onChange={e => setRangeTo(e.target.value)}>
-                <option value="">–</option>
-                {numericKeys.map(k => <option key={k} value={k}>{k}</option>)}
-              </select>
-              <button className="btn btn--dark btn--sm" onClick={applyRange}
-                disabled={rangeFrom === '' || rangeTo === ''}>{t('applyRange')}</button>
-            </div>
-            <div className="quick-select__actions">
-              <button className="btn btn--ghost btn--sm" onClick={invertSelection}>{t('invertSel')}</button>
-              <span className="quick-select__count">{t('selectedCount', selectedLessons.length)}</span>
-            </div>
-          </div>
-        )}
-        </div>
-        )}
+  let screen = null;
+  if (section === 'lessons') screen = <LessonsScreen {...common} route={route} onAddWord={() => setModalOpen(true)} onOpenSettings={() => navigate('/settings')} />;
+  else if (section === 'grammar') screen = <GrammarScreen grammar={grammar.data} route={route} />;
+  else if (section === 'practice') screen = <PracticeScreen {...common} onToggleKanjiMode={setIsKanjiMode} />;
+  else if (section === 'settings') screen = (
+    <SettingsScreen isKanjiMode={isKanjiMode} onToggleKanjiMode={setIsKanjiMode}
+      onAddWord={() => setModalOpen(true)} />
+  );
+  else if (section === 'dictionary') screen = (
+    <Page title="Словник">
+      <DictionaryFilter sets={sets} value={dictFilter} onChange={setDictFilter} />
+      <div className="mode-container">
+        <Dictionary words={dictWords} isKanjiMode={isKanjiMode} onToggleStar={toggleStar} onDelete={handleDelete}
+          onOpenAdd={() => setModalOpen(true)} showToast={showToast} />
+      </div>
+    </Page>
+  );
+  else if (section === 'kana') screen = (
+    <Page><div className="mode-container"><KanaSection words={words} /></div></Page>
+  );
+  else if (section === 'kanji') screen = (
+    <Page>
+      <div className="mode-container">
+        <KanjiSection key={route.parts[1] || ''} isKanjiMode={isKanjiMode} showToast={showToast} openChar={route.parts[1]} />
+      </div>
+    </Page>
+  );
 
-        <div className="mode-container">
-          {mode === 'cards' && <Flashcards words={filtered} isKanjiMode={isKanjiMode} onToggleStar={toggleStar} onReview={reviewWord} showToast={showToast} />}
-          {mode === 'practice' && <Practice words={filtered} allWords={words} isKanjiMode={isKanjiMode} />}
-          {mode === 'grammar' && <Grammar key={grammarKey} />}
-          {mode === 'kana' && <KanaSection words={words} />}
-          {mode === 'kanji' && <KanjiSection isKanjiMode={isKanjiMode} showToast={showToast} />}
-          {mode === 'list' && <Dictionary words={filtered} isKanjiMode={isKanjiMode} onToggleStar={toggleStar} onDelete={handleDelete} onOpenAdd={() => setModalOpen(true)} showToast={showToast} />}
-        </div>
-      </main>
-
+  return (
+    <div className="km-app">
+      <Nav active={section} />
+      <div className="km-main">{screen}</div>
       <AddWordModal isOpen={modalOpen} onClose={() => setModalOpen(false)} onSave={handleAddWord} lessonKeys={lessonKeys} />
       <Toast message={toast.message} visible={toast.visible} onHide={hideToast} />
+    </div>
+  );
+}
+
+/** Plain page (optionally with a title) for the sections that keep their own UI */
+function Page({ title, children }) {
+  return (
+    <div className="km-page">
+      {title && <header className="km-page__head"><h1 className="km-h1">{title}</h1></header>}
+      {children}
+    </div>
+  );
+}
+
+/** Which words the dictionary lists: all, one lesson, a JLPT list, own words or starred */
+function DictionaryFilter({ sets, value, onChange }) {
+  return (
+    <div className="km-dict-filter">
+      <label className="km-muted" htmlFor="dict-filter">Показати:</label>
+      <select id="dict-filter" value={value} onChange={e => onChange(e.target.value)}>
+        <option value="">Усі слова</option>
+        <optgroup label="Підручник">
+          {sets.book.map(s => <option key={s.key} value={s.key}>Урок {s.num}{s.label ? ` · ${s.label}` : ''}</option>)}
+        </optgroup>
+        <optgroup label="JLPT">
+          {sets.jlpt.map(s => <option key={s.key} value={s.key}>{s.label}</option>)}
+        </optgroup>
+        <optgroup label="Мої">
+          {sets.mine.map(s => <option key={s.key} value={s.key}>{s.label} ({s.words.length})</option>)}
+        </optgroup>
+      </select>
     </div>
   );
 }

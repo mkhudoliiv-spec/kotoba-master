@@ -22,7 +22,16 @@ export default function MatchGame({ words, allWords, isKanjiMode }) {
     setMatchedCount(0);
 
     const pool = words.length >= 6 ? words : allWords;
-    const selected = shuffle(pool).slice(0, 6);
+    // No two tiles with the same text: skip words whose translation or Japanese form is taken
+    const selected = [];
+    const usedUk = new Set(), usedJp = new Set();
+    for (const w of shuffle(pool)) {
+      if (selected.length === 6) break;
+      const jp = getDisplayJp(w, isKanjiMode), uk = String(w.translation).trim().toLowerCase();
+      if (usedUk.has(uk) || usedJp.has(jp)) continue;
+      usedUk.add(uk); usedJp.add(jp);
+      selected.push(w);
+    }
 
     const gameTiles = [];
     selected.forEach(w => {
@@ -54,7 +63,7 @@ export default function MatchGame({ words, allWords, isKanjiMode }) {
     const tile = tiles[tileIdx];
     if (tile.matched) return;
 
-    if (!first) {
+    if (first === null) {
       setFirst(tileIdx);
     } else if (first !== tileIdx && second === null) {
       setSecond(tileIdx);
@@ -69,7 +78,7 @@ export default function MatchGame({ words, allWords, isKanjiMode }) {
           ));
           const newCount = matchedCount + 1;
           setMatchedCount(newCount);
-          if (newCount === 6) {
+          if (newCount === tiles.length / 2) {
             clearInterval(intervalRef.current);
             setWon(true);
           }

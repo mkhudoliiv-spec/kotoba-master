@@ -1,19 +1,19 @@
 /* Web fonts (Inter, Noto Sans JP, Klee One, Yuji Syuku, Zen Kurenaido) are linked in index.html */
 
-/* ── Design Tokens ── */
+/* ── Design Tokens ── (palette shared with src/styles/app.css: washi paper, ink, vermilion) */
 :root {
-  --color-bg: #f8fafc;
+  --color-bg: #F7F5F0;
   --color-surface: #ffffff;
-  --color-border: #e2e8f0;
-  --color-border-light: #f1f5f9;
-  --color-text: #1e293b;
-  --color-text-secondary: #64748b;
-  --color-text-muted: #94a3b8;
-  --color-accent: #e11d48;
-  --color-accent-hover: #be123c;
-  --color-accent-light: #fff1f2;
-  --color-success: #059669;
-  --color-success-light: #ecfdf5;
+  --color-border: #E6E1D7;
+  --color-border-light: #EFEBE3;
+  --color-text: #18181B;
+  --color-text-secondary: #5B5750;
+  --color-text-muted: #6B665D;
+  --color-accent: #C8402B;
+  --color-accent-hover: #A8331F;
+  --color-accent-light: #FBEAE6;
+  --color-success: #2E7A4C;
+  --color-success-light: #E6F2EA;
   --color-success-border: #a7f3d0;
   --color-warn: #d97706;
   --color-warn-light: #fffbeb;
@@ -21,8 +21,8 @@
   --color-error: #dc2626;
   --color-error-light: #fef2f2;
   --color-error-border: #fecaca;
-  --color-dark: #0f172a;
-  --color-dark-surface: #1e293b;
+  --color-dark: #18181B;
+  --color-dark-surface: #2B2B30;
   --color-dark-border: #334155;
   --font-sans: 'Inter', system-ui, -apple-system, sans-serif;
   --font-jp: 'Noto Sans JP', sans-serif;
@@ -64,7 +64,7 @@ body {
   line-height: 1.6;
 }
 
-::selection { background: #fecdd3; }
+::selection { background: #F5CFC6; }
 
 .font-jp { font-family: var(--font-jp); }
 

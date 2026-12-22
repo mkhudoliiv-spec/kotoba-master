@@ -57,7 +57,39 @@ async function loadGraphics(path) {
 const flipPath = d => d.replace(/(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/g, (_, x, y) => `${x} ${900 - Number(y)}`);
 const flipPoint = ([x, y]) => [x, 900 - y];
 
-const convert = g => ({ s: g.strokes.map(flipPath), m: g.medians.map(m => m.map(flipPoint)) });
+/**
+ * AnimCJK draws some long kana strokes (あ, お, す, ぬ, ね, の, は, ま, る…) as two or three
+ * outlines so its clip-path animation can follow a looping brush. The first piece's median is
+ * the whole stroke; each continuation repeats it with the already-drawn part mirrored or moved
+ * off-canvas, so it shares several identical points with the previous piece. Joined here into
+ * one stroke (outlines as subpaths of one path, the full median) so that one continuous stroke
+ * is one stroke for the numbers, the counter and the checker.
+ */
+const pointKey = p => `${p[0]},${p[1]}`;
+const isContinuation = (prev, cur) => {
+  const seen = new Set(prev.map(pointKey));
+  return cur.filter(p => seen.has(pointKey(p))).length >= 2;
+};
+function mergeSplitStrokes(g) {
+  const s = [], m = [], joined = [];
+  g.medians.forEach((med, i) => {
+    if (i > 0 && isContinuation(g.medians[i - 1], med)) {
+      s[s.length - 1] += ' ' + g.strokes[i];
+      joined.push(i + 1);
+    } else {
+      s.push(g.strokes[i]);
+      m.push(med);
+    }
+  });
+  return { strokes: s, medians: m, joined };
+}
+
+const merged = []; // "あ 4→3" log lines
+const convert = g => {
+  const { strokes, medians, joined } = mergeSplitStrokes(g);
+  if (joined.length) merged.push(`${g.character} ${g.strokes.length}→${strokes.length}`);
+  return { s: strokes.map(flipPath), m: medians.map(m => m.map(flipPoint)) };
+};
 
 function header(license) {
   return {
@@ -84,7 +116,7 @@ for (const k of kanji) {
   const g = ja.get(k.kanji);
   if (g) {
     kanjiOut[k.kanji] = convert(g);
-    if (g.strokes.length !== k.strokes) mismatched.push(`${k.kanji} (kanji.json ${k.strokes}, AnimCJK ${g.strokes.length})`);
+    if (kanjiOut[k.kanji].s.length !== k.strokes) mismatched.push(`${k.kanji} (kanji.json ${k.strokes}, AnimCJK ${kanjiOut[k.kanji].s.length})`);
   } else if (kanjivg[k.kanji]) {
     kanjiOut[k.kanji] = { f: 'kanjivg', s: kanjivg[k.kanji].s };
     fallback.push(k.kanji);
@@ -117,3 +149,4 @@ console.log(`✓ licences → public/licenses/animcjk/`);
 if (fallback.length) console.log(`↺ KanjiVG fallback: ${fallback.join(' ')}`);
 if (missing.length) console.log(`✗ No stroke data: ${missing.join(' ')}`);
 if (mismatched.length) console.log(`Stroke count differs: ${mismatched.join(', ')}`);
+if (merged.length) console.log(`⧉ Split strokes joined: ${merged.join(', ')}`);

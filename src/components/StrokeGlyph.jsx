@@ -1,6 +1,23 @@
 import { medianPath, durationFor } from '../utils/strokeCheck';
 
 const KVG_SCALE = 1024 / 109; // KanjiVG fallback data uses a 109×109 viewBox
+const NUM_R = 42;
+const NUM_GAP = 46; // how far the badge sits before the stroke's start
+
+/**
+ * Where a stroke's number goes: just before its first median point, against the direction the
+ * stroke sets off in, so the badge marks the start without covering the line.
+ */
+function numberPos(pts) {
+  const [x0, y0] = pts[0];
+  // Direction from the start to the first point ~60 units along (short strokes: the last point)
+  const ahead = pts.find(p => Math.hypot(p[0] - x0, p[1] - y0) >= 60) || pts[pts.length - 1];
+  const dx = ahead[0] - x0, dy = ahead[1] - y0;
+  const len = Math.hypot(dx, dy);
+  const clamp = v => Math.min(1024 - NUM_R - 2, Math.max(NUM_R + 2, v));
+  if (!len) return [clamp(x0), clamp(y0)];
+  return [clamp(x0 - (dx / len) * NUM_GAP), clamp(y0 - (dy / len) * NUM_GAP)];
+}
 
 /**
  * SVG content (no <svg> wrapper) of one character in a 1024×1024 box.
@@ -40,12 +57,16 @@ export default function StrokeGlyph({
             onAnimationEnd={() => onAnimEnd?.(anim)} />
         </g>
       )}
-      {numbers && data.m.map((pts, i) => (i < shown || i === anim) && (
-        <g key={`n${i}`} className="so__num">
-          <circle cx={pts[0][0]} cy={pts[0][1]} r="42" />
-          <text x={pts[0][0]} y={pts[0][1]} dy="0.35em">{i + 1}</text>
-        </g>
-      ))}
+      {numbers && data.m.map((pts, i) => {
+        if (!(i < shown || i === anim)) return null;
+        const [x, y] = numberPos(pts);
+        return (
+          <g key={`n${i}`} className="so__num">
+            <circle cx={x} cy={y} r={NUM_R} />
+            <text x={x} y={y} dy="0.35em">{i + 1}</text>
+          </g>
+        );
+      })}
     </>
   );
 }

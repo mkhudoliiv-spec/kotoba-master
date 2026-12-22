@@ -1,14 +1,40 @@
-/** Speak Japanese text using browser TTS */
-export function speakJapanese(text) {
-  if (!('speechSynthesis' in window)) return;
+/** Is a Japanese text-to-speech voice available on this device? */
+export function canSpeakJapanese() {
+  return typeof window !== 'undefined' && 'speechSynthesis' in window;
+}
+
+/**
+ * Speak Japanese text using browser TTS.
+ * Optional callbacks: onStart / onEnd (also called on error, so UI never stays "playing").
+ */
+/**
+ * Text as the speech engine should hear it. Vocabulary kana can hold notation that is
+ * read aloud literally otherwise: alternatives "よん / し", optional parts "(お)くに",
+ * placeholders "わたしは...さいです", "・・・からきました".
+ */
+export function speechText(text) {
+  return String(text || '')
+    .replace(/\s*[/／]\s*/g, '、')
+    .replace(/[()（）]/g, '')
+    .replace(/(?:\.{2,}|…+|・{2,})/g, '、')
+    .replace(/[〜～~]/g, '')
+    .replace(/^、+|、+$/g, '')
+    .trim();
+}
+
+export function speakJapanese(text, { onStart, onEnd } = {}) {
+  if (!canSpeakJapanese()) { onEnd?.(); return false; }
   window.speechSynthesis.cancel();
-  const utterance = new SpeechSynthesisUtterance(text);
+  const utterance = new SpeechSynthesisUtterance(speechText(text));
   utterance.lang = 'ja-JP';
   utterance.rate = 0.9;
   const voices = window.speechSynthesis.getVoices();
   const jaVoice = voices.find(v => v.lang.startsWith('ja'));
   if (jaVoice) utterance.voice = jaVoice;
+  if (onEnd) { utterance.onend = () => onEnd(); utterance.onerror = () => onEnd(); }
+  onStart?.();
   window.speechSynthesis.speak(utterance);
+  return true;
 }
 
 /** Normalize text for comparison in write mode */
@@ -107,6 +133,14 @@ export const LESSON_LABELS = {
   '20': 'Розпорядок дня & を',
   '21': 'Транспорт & どうやって',
   'custom': 'Власні слова',
+};
+
+/**
+ * When a lesson was added (YYYY-MM-DD). The newest textbook lesson is shown on top of
+ * «Уроки»; lessons added in the last 3 weeks get the «НОВЕ» badge.
+ */
+export const LESSON_ADDED = {
+  '21': '2026-12-18',
 };
 
 // JLPT level word lists are stored with lesson = level id ("N5", "N4", "N3")
